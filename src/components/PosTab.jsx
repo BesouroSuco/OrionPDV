@@ -24,7 +24,7 @@ export default function PosTab({ products, onFinalizeSale }) {
         type: 'error',
         text: `Estoque insuficiente para "${product.name}". Disponível: ${product.stock} un.`,
       });
-      return;
+      return false;
     }
 
     if (existing) {
@@ -51,6 +51,40 @@ export default function PosTab({ products, onFinalizeSale }) {
           subtotal: product.price,
         },
       ]);
+    }
+    return true;
+  };
+
+  const handleBarcodeEnter = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed) return;
+
+    const exactMatch = products.find(
+      (p) => p.code.toLowerCase() === trimmed
+    );
+
+    if (!exactMatch) {
+      setFeedback({
+        type: 'error',
+        text: `Nenhum produto encontrado com o código "${query.trim()}".`,
+      });
+      return;
+    }
+
+    if (exactMatch.stock <= 0) {
+      setFeedback({
+        type: 'error',
+        text: `Produto "${exactMatch.name}" está sem estoque disponível.`,
+      });
+      return;
+    }
+
+    const added = handleAddToCart(exactMatch);
+    if (added) {
+      setQuery('');
     }
   };
 
@@ -139,13 +173,26 @@ export default function PosTab({ products, onFinalizeSale }) {
       <section className="card">
         <div className="card-header-row">
           <h2>Itens Disponíveis</h2>
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Buscar produto ou código..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Código + Enter ou nome..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleBarcodeEnter}
+              autoFocus
+            />
+            {query && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setQuery('')}
+              >
+                Limpar
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="product-cards">
@@ -172,7 +219,7 @@ export default function PosTab({ products, onFinalizeSale }) {
         <h2>Cupom / Carrinho</h2>
 
         {cart.length === 0 ? (
-          <p className="empty-cell">Carrinho vazio. Clique em um produto para adicionar.</p>
+          <p className="empty-cell">Carrinho vazio. Clique em um produto ou bip o código.</p>
         ) : (
           <div className="cart-list">
             {cart.map((item) => (
