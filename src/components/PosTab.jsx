@@ -1,8 +1,10 @@
 import { useState } from 'react';
 
-export default function PosTab({ products, onFinalizeSale }) {
+export default function PosTab({ products, operator, onFinalizeSale }) {
   const [query, setQuery] = useState('');
   const [cart, setCart] = useState([]);
+  const [discountType, setDiscountType] = useState('percent');
+  const [discountValue, setDiscountValue] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('PIX');
   const [amountPaid, setAmountPaid] = useState('');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
@@ -96,7 +98,11 @@ export default function PosTab({ products, onFinalizeSale }) {
 
     const nextQty = item.quantity + delta;
     if (nextQty <= 0) {
-      setCart(cart.filter((i) => i.productId !== productId));
+      const nextCart = cart.filter((i) => i.productId !== productId);
+      setCart(nextCart);
+      if (nextCart.length === 0) {
+        setDiscountValue('');
+      }
       return;
     }
 
@@ -121,9 +127,33 @@ export default function PosTab({ products, onFinalizeSale }) {
     );
   };
 
-  const total = Number(
+  const subtotal = Number(
     cart.reduce((acc, item) => acc + item.subtotal, 0).toFixed(2)
   );
+
+  const numericDiscountInput = parseFloat(String(discountValue).replace(',', '.'));
+  const hasDiscountInput =
+    String(discountValue).trim() !== '' && !isNaN(numericDiscountInput);
+
+  const isNegativeDiscount = hasDiscountInput && numericDiscountInput < 0;
+  const isOverPercentDiscount =
+    discountType === 'percent' && hasDiscountInput && numericDiscountInput > 100;
+  const isOverAmountDiscount =
+    discountType === 'amount' && hasDiscountInput && numericDiscountInput > subtotal;
+
+  const rawDiscount = (() => {
+    if (cart.length === 0 || !hasDiscountInput || numericDiscountInput <= 0) {
+      return 0;
+    }
+    if (discountType === 'percent') {
+      const clampedPct = Math.min(100, numericDiscountInput);
+      return Number(((subtotal * clampedPct) / 100).toFixed(2));
+    }
+    return Number(Math.min(subtotal, numericDiscountInput).toFixed(2));
+  })();
+
+  const discount = Number(Math.min(subtotal, rawDiscount).toFixed(2));
+  const total = Number(Math.max(0, subtotal - discount).toFixed(2));
 
   const numericPaid = parseFloat(String(amountPaid).replace(',', '.'));
   const change =
@@ -134,6 +164,27 @@ export default function PosTab({ products, onFinalizeSale }) {
   const handleCheckout = () => {
     if (cart.length === 0) {
       setFeedback({ type: 'error', text: 'Adicione pelo menos um item ao carrinho.' });
+      return;
+    }
+
+    if (isNegativeDiscount) {
+      setFeedback({ type: 'error', text: 'O desconto não pode ser negativo.' });
+      return;
+    }
+
+    if (isOverPercentDiscount) {
+      setFeedback({
+        type: 'error',
+        text: 'O desconto percentual não pode ser maior que 100%.',
+      });
+      return;
+    }
+
+    if (isOverAmountDiscount) {
+      setFeedback({
+        type: 'error',
+        text: `O desconto (R$ ${numericDiscountInput.toFixed(2)}) não pode ultrapassar o subtotal (R$ ${subtotal.toFixed(2)}).`,
+      });
       return;
     }
 
@@ -150,7 +201,14 @@ export default function PosTab({ products, onFinalizeSale }) {
     const saleRecord = {
       id: `VND-${Date.now().toString().slice(-6)}`,
       date: new Date().toLocaleString('pt-BR'),
+      operatorName: operator?.name || 'Operador',
+      registerNumber: operator?.register || 'CAIXA-01',
+      status: 'ATIVA',
       items: cart,
+      subtotal,
+      discount,
+      discountType,
+      discountInput: hasDiscountInput ? Number(numericDiscountInput.toFixed(2)) : 0,
       total,
       paymentMethod,
       amountPaid: paymentMethod === 'Dinheiro' ? Number(numericPaid.toFixed(2)) : total,
@@ -159,12 +217,13 @@ export default function PosTab({ products, onFinalizeSale }) {
 
     onFinalizeSale(saleRecord);
     setCart([]);
+    setDiscountValue('');
     setAmountPaid('');
     setFeedback({
       type: 'success',
       text: `Venda ${saleRecord.id} concluída! Total: R$ ${total.toFixed(2)}${
-        paymentMethod === 'Dinheiro' ? ` | Troco: R$ ${change.toFixed(2)}` : ''
-      }`,
+        discount > 0 ? ` (Desc.: R$ ${discount.toFixed(2)})` : ''
+      }${paymentMethod === 'Dinheiro' ? ` | Troco: R$ ${change.toFixed(2)}` : ''}`,
     });
   };
 
@@ -254,6 +313,68 @@ export default function PosTab({ products, onFinalizeSale }) {
         )}
 
         <div className="checkout-box">
+          <div className="total-line">
+            <span>Subtotal</span>
+            <span>R$ {subtotal.toFixed(2)}</span>
+          </div>
+
+          <div className="row-2">
+            <label>
+              Tipo de Desconto
+              <select
+                value={discountType}
+                onChange={(e) => {
+                  setDiscountType(e.target.value);
+                  setFeedback({ type: '', text: '' });
+                }}
+              >
+                <option value="percent">Percentual (%)</option>
+                <option value="amount">Valor (R$)</option>
+              </select>
+            </label>
+
+            <label>
+              {discountType === 'percent' ? 'Desconto (%)' : 'Desconto (R$)'}
+              <input
+                type="number"
+                step={discountType === 'percent' ? '1' : '0.01'}
+                min="0"
+                max={discountType === 'percent' ? '100' : String(subtotal)}
+                placeholder={discountType === 'percent' ? '0%' : '0,00'}
+                value={discountValue}
+                onChange={(e) => {
+                  setDiscountValue(e.target.value);
+                  setFeedback({ type: '', text: '' });
+                }}
+              />
+            </label>
+          </div>
+
+          {discountValue !== '' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setDiscountValue('');
+                setFeedback({ type: '', text: '' });
+              }}
+            >
+              Limpar desconto
+            </button>
+          )}
+
+          {discount > 0 && (
+            <div className="total-line">
+              <span>
+                Desconto{' '}
+                {discountType === 'percent' && hasDiscountInput
+                  ? `(${numericDiscountInput}%)`
+                  : ''}
+              </span>
+              <span>- R$ {discount.toFixed(2)}</span>
+            </div>
+          )}
+
           <div className="total-line">
             <span>Total a Pagar</span>
             <strong>R$ {total.toFixed(2)}</strong>
