@@ -42,6 +42,13 @@ export default function App() {
     );
   };
 
+  const handleSetStock = (productId, newStock) => {
+    const safeStock = Math.max(0, Number.isNaN(Number(newStock)) ? 0 : Math.floor(Number(newStock)));
+    setProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, stock: safeStock } : p))
+    );
+  };
+
   const handleFinalizeSale = (saleRecord) => {
     setSales((prev) => [saleRecord, ...prev]);
     setProducts((prev) =>
@@ -51,6 +58,26 @@ export default function App() {
         return {
           ...product,
           stock: Math.max(0, product.stock - soldItem.quantity),
+        };
+      })
+    );
+  };
+
+  const handleCancelSale = (saleId) => {
+    const targetSale = sales.find((s) => s.id === saleId);
+    if (!targetSale || targetSale.status === 'CANCELADA') return;
+
+    setSales((prev) =>
+      prev.map((s) => (s.id === saleId ? { ...s, status: 'CANCELADA' } : s))
+    );
+
+    setProducts((prev) =>
+      prev.map((product) => {
+        const soldItem = targetSale.items.find((i) => i.productId === product.id);
+        if (!soldItem) return product;
+        return {
+          ...product,
+          stock: product.stock + soldItem.quantity,
         };
       })
     );
@@ -107,17 +134,26 @@ export default function App() {
 
       <main className="main-content">
         {activeTab === 'pos' && (
-          <PosTab products={products} onFinalizeSale={handleFinalizeSale} />
+          <PosTab
+            products={products}
+            operator={operator}
+            onFinalizeSale={handleFinalizeSale}
+          />
         )}
         {activeTab === 'products' && (
           <ProductsTab
             products={products}
             onAddProduct={handleAddProduct}
             onUpdateStock={handleUpdateStock}
+            onSetStock={handleSetStock}
           />
         )}
         {activeTab === 'sales' && (
-          <SalesHistoryTab sales={sales} onResetDemo={handleResetDemo} />
+          <SalesHistoryTab
+            sales={sales}
+            onResetDemo={handleResetDemo}
+            onCancelSale={handleCancelSale}
+          />
         )}
       </main>
     </div>
